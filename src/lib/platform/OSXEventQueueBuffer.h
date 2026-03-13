@@ -21,6 +21,9 @@
 #include "base/IEventQueueBuffer.h"
 
 #include <Carbon/Carbon.h>
+#include <deque>
+#include <mutex>
+#include <condition_variable>
 
 class IEventQueue;
 
@@ -43,5 +46,14 @@ public:
 private:
     EventRef            m_event;
     IEventQueue*        m_eventQueue;
-    EventQueueRef        m_carbonEventQueue;
+    EventQueueRef       m_carbonEventQueue;
+
+    // Internal queue for Barrier events ('Syne' events).
+    // On macOS 26, PostEventToQueue from a worker thread does not
+    // reliably wake up ReceiveNextEvent on the main thread.
+    // This internal queue with a condition variable ensures that
+    // socket I/O events are processed promptly.
+    mutable std::mutex              m_userMutex;
+    std::condition_variable         m_userCond;
+    std::deque<UInt32>              m_userQueue;
 };

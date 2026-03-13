@@ -30,6 +30,16 @@ class EventQueueTimer { };
 //
 // OSXEventQueueBuffer
 //
+// On macOS 26 (Tahoe), the Carbon event queue has two problems:
+// 1. PostEventToQueue from a worker thread does not reliably wake up
+//    ReceiveNextEvent sleeping on the main thread.
+// 2. The Carbon queue can be flooded with system events (mouse moves)
+//    that starve Barrier's internal events (socket I/O).
+//
+// To fix both issues, Barrier internal events bypass the Carbon queue
+// entirely and use an internal std::deque + condition_variable.
+// System events still come through the Carbon queue.
+//
 
 OSXEventQueueBuffer::OSXEventQueueBuffer(IEventQueue* events) :
     m_event(NULL),
@@ -56,8 +66,24 @@ OSXEventQueueBuffer::init()
 void
 OSXEventQueueBuffer::waitForEvent(double timeout)
 {
+    // Wait for either a Barrier internal event (via condition variable)
+    // or a Carbon system event (via ReceiveNextEvent), whichever comes first.
+    // Use a short poll to check both sources.
+    {
+        std::unique_lock<std::mutex> lock(m_userMutex);
+        if (!m_userQueue.empty()) {
+            return;  // already have a user event
+        }
+        // Wait briefly for a user event
+        m_userCond.wait_for(lock, std::chrono::milliseconds(5));
+        if (!m_userQueue.empty()) {
+            return;
+        }
+    }
+
+    // No user event arrived, briefly check Carbon queue
     EventRef event;
-    ReceiveNextEvent(0, NULL, timeout, false, &event);
+    ReceiveNextEvent(0, NULL, 0.0, false, &event);
 }
 
 IEventQueueBuffer::Type
@@ -69,10 +95,19 @@ OSXEventQueueBuffer::getEvent(Event& event, UInt32& dataID)
         m_event = NULL;
     }
 
-    // get the next event
+    // Check internal user event queue first (highest priority)
+    {
+        std::lock_guard<std::mutex> lock(m_userMutex);
+        if (!m_userQueue.empty()) {
+            dataID = m_userQueue.front();
+            m_userQueue.pop_front();
+            return kUser;
+        }
+    }
+
+    // No user events, check Carbon queue for system events
     OSStatus error = ReceiveNextEvent(0, NULL, 0.0, true, &m_event);
 
-    // handle the event
     if (error == eventLoopQuitErr) {
         event = Event(Event::kQuit);
         return kSystem;
@@ -84,6 +119,7 @@ OSXEventQueueBuffer::getEvent(Event& event, UInt32& dataID)
         UInt32 eventClass = GetEventClass(m_event);
         switch (eventClass) {
         case 'Syne':
+            // Legacy path: shouldn't happen with new code, but handle it
             dataID = GetEventKind(m_event);
             return kUser;
 
@@ -98,33 +134,27 @@ OSXEventQueueBuffer::getEvent(Event& event, UInt32& dataID)
 bool
 OSXEventQueueBuffer::addEvent(UInt32 dataID)
 {
-    EventRef event;
-    OSStatus error = CreateEvent(
-                            kCFAllocatorDefault,
-                            'Syne',
-                            dataID,
-                            0,
-                            kEventAttributeNone,
-                            &event);
-
-    if (error == noErr) {
-
-        assert(m_carbonEventQueue != NULL);
-
-        error = PostEventToQueue(
-            m_carbonEventQueue,
-            event,
-            kEventPriorityStandard);
-
-        ReleaseEvent(event);
-    }
-
-    return (error == noErr);
+    // Add to internal queue and signal the condition variable.
+    // This is called from the socket multiplexer thread and must
+    // reliably wake up the main event loop.
+    std::lock_guard<std::mutex> lock(m_userMutex);
+    m_userQueue.push_back(dataID);
+    m_userCond.notify_one();
+    return true;
 }
 
 bool
 OSXEventQueueBuffer::isEmpty() const
 {
+    // Check internal queue first
+    {
+        std::lock_guard<std::mutex> lock(m_userMutex);
+        if (!m_userQueue.empty()) {
+            return false;
+        }
+    }
+
+    // Check Carbon queue
     EventRef event;
     OSStatus status = ReceiveNextEvent(0, NULL, 0.0, false, &event);
     return (status == eventLoopTimedOutErr);
