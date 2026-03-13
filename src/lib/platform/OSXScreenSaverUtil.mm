@@ -14,16 +14,15 @@
 
 #import "platform/OSXScreenSaverUtil.h"
 
-#import "platform/OSXScreenSaverControl.h"
-
 #import <Foundation/NSAutoreleasePool.h>
 
 //
 // screenSaverUtil functions
 //
-// Note:  these helper functions exist only so we can avoid using ObjC++.
-// autoconf/automake don't know about ObjC++ and I don't know how to
-// teach them about it.
+// ScreenSaver.framework was removed in macOS 26 (Tahoe).
+// These functions are stubbed out as no-ops since the framework
+// is no longer available. Screen saver sync is non-functional
+// but all other KVM features work correctly.
 //
 
 void*
@@ -41,43 +40,43 @@ screenSaverUtilReleasePool(void* pool)
 void*
 screenSaverUtilCreateController()
 {
-	return [[ScreenSaverController controller] retain];
+	return nullptr;
 }
 
 void
 screenSaverUtilReleaseController(void* controller)
 {
-	[(ScreenSaverController*)controller release];
+	(void)controller;
 }
 
 void
 screenSaverUtilEnable(void* controller)
 {
-	[(ScreenSaverController*)controller setScreenSaverCanRun:YES];
+	(void)controller;
 }
 
 void
 screenSaverUtilDisable(void* controller)
 {
-	[(ScreenSaverController*)controller setScreenSaverCanRun:NO];
+	(void)controller;
 }
 
 void
 screenSaverUtilActivate(void* controller)
 {
-	[(ScreenSaverController*)controller setScreenSaverCanRun:YES];
-	[(ScreenSaverController*)controller screenSaverStartNow];
+	(void)controller;
 }
 
 void
 screenSaverUtilDeactivate(void* controller, int isEnabled)
 {
-	[(ScreenSaverController*)controller screenSaverStopNow];
-	[(ScreenSaverController*)controller setScreenSaverCanRun:isEnabled];
+	(void)controller;
+	(void)isEnabled;
 }
 
 int
 screenSaverUtilIsActive(void* controller)
 {
-	return [(ScreenSaverController*)controller screenSaverIsRunning];
+	(void)controller;
+	return 0;
 }
