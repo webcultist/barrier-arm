@@ -566,12 +566,16 @@ EventQueue::getSystemTarget()
 void
 EventQueue::waitForReady() const
 {
-    double timeout = ARCH->time() + 10;
+    // On macOS 26, the Carbon event loop may take longer to initialize,
+    // especially when the process is launched via SSH/osascript without
+    // a direct GUI session. Increased from 10s to 30s to avoid crashes
+    // during watchdog-triggered restarts.
+    double timeout = ARCH->time() + 30;
     Lock lock(m_readyMutex);
 
     while (!m_readyCondVar->wait()) {
         if (ARCH->time() > timeout) {
-            throw std::runtime_error("event queue is not ready within 5 sec");
+            throw std::runtime_error("event queue is not ready within 30 sec");
         }
     }
 }
