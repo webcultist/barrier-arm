@@ -32,5 +32,9 @@
     <string>© 2018 Debauchee Open Source Group</string>
     <key>LSMinimumSystemVersion</key>
     <string>10.12.0</string>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>Barrier needs local network access to share keyboard and mouse between computers.</string>
+    <key>NSAccessibilityUsageDescription</key>
+    <string>Barrier needs Accessibility access to control the mouse and keyboard.</string>
   </dict>
 </plist>
