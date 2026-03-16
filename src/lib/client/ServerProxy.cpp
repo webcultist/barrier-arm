@@ -28,6 +28,7 @@
 #include "barrier/protocol_types.h"
 #include "barrier/XBarrier.h"
 #include "io/IStream.h"
+#include "arch/Arch.h"
 #include "base/Log.h"
 #include "base/IEventQueue.h"
 #include "base/TMethodEventJob.h"
@@ -859,6 +860,26 @@ ServerProxy::queryInfo()
 {
     ClientInfo info;
     m_client->getShape(info.m_x, info.m_y, info.m_w, info.m_h);
+
+    // On macOS 26, the display may not be ready after wake from sleep.
+    // getShape() returns 0x0 in that case. Wait briefly for the display
+    // to initialize rather than sending invalid dimensions that cause
+    // the server to reject subsequent DINF updates.
+    if (info.m_w == 0 || info.m_h == 0) {
+        LOG((CLOG_NOTE "screen shape is 0x0, waiting for display..."));
+        for (int i = 0; i < 50; ++i) {  // up to 5 seconds
+            ARCH->sleep(0.1);
+            m_client->getShape(info.m_x, info.m_y, info.m_w, info.m_h);
+            if (info.m_w > 0 && info.m_h > 0) {
+                LOG((CLOG_NOTE "display ready: %dx%d", info.m_w, info.m_h));
+                break;
+            }
+        }
+        if (info.m_w == 0 || info.m_h == 0) {
+            LOG((CLOG_WARN "display still not ready after 5s, sending 0x0"));
+        }
+    }
+
     m_client->getCursorPos(info.m_mx, info.m_my);
     sendInfo(info);
 }

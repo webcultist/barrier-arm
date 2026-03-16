@@ -433,9 +433,12 @@ ClientProxy1_0::recvInfo()
     }
     LOG((CLOG_DEBUG "received client \"%s\" info shape=%d,%d %dx%d at %d,%d", getName().c_str(), x, y, w, h, mx, my));
 
-    // validate
+    // validate -- on macOS 26, clients may report 0x0 dimensions
+    // when the display is asleep after wake. Don't disconnect;
+    // the client will send a valid DINF once the display is ready.
     if (w <= 0 || h <= 0) {
-        return false;
+        LOG((CLOG_NOTE "client \"%s\" reported invalid shape %dx%d, waiting for update", getName().c_str(), w, h));
+        return true;
     }
     if (mx < x || mx >= x + w || my < y || my >= y + h) {
         mx = x + w / 2;
