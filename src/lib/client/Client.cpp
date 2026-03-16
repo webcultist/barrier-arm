@@ -103,6 +103,19 @@ Client::~Client()
         return;
     }
 
+    if (m_sendFileThread != NULL) {
+        m_sendFileThread->cancel();
+        m_sendFileThread->wait(3.0);
+        delete m_sendFileThread;
+        m_sendFileThread = NULL;
+    }
+    if (m_writeToDropDirThread != NULL) {
+        m_writeToDropDirThread->cancel();
+        m_writeToDropDirThread->wait(3.0);
+        delete m_writeToDropDirThread;
+        m_writeToDropDirThread = NULL;
+    }
+
     m_events->removeHandler(m_events->forIScreen().suspend(),
                               getEventTarget());
     m_events->removeHandler(m_events->forIScreen().resume(),
@@ -249,6 +262,7 @@ Client::enter(SInt32 xAbs, SInt32 yAbs, UInt32, KeyModifierMask mask, bool)
 
     if (m_sendFileThread != NULL) {
         StreamChunker::interruptFile();
+        delete m_sendFileThread;
         m_sendFileThread = NULL;
     }
 }
@@ -759,6 +773,7 @@ void
 Client::onFileRecieveCompleted()
 {
     if (isReceivedFileSizeValid()) {
+        delete m_writeToDropDirThread;
         m_writeToDropDirThread = new Thread([this](){ write_to_drop_dir_thread(); });
     }
 }
@@ -806,6 +821,7 @@ Client::sendFileToServer(const char* filename)
 {
     if (m_sendFileThread != NULL) {
         StreamChunker::interruptFile();
+        delete m_sendFileThread;
     }
 
     m_sendFileThread = new Thread([this, filename]() { send_file_thread(filename); });
