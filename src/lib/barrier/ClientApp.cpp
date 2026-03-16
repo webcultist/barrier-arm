@@ -52,11 +52,13 @@
 #include "platform/OSXDragSimulator.h"
 #endif
 
+#include <algorithm>
 #include <iostream>
 #include <stdio.h>
 #include <sstream>
 
-#define RETRY_TIME 1.0
+#define RETRY_TIME_START 1.0
+#define RETRY_TIME_MAX  30.0
 
 ClientApp::ClientApp(IEventQueue* events, CreateTaskBarReceiverFunc createTaskBarReceiver) :
     App(events, createTaskBarReceiver, new ClientArgs()),
@@ -193,31 +195,17 @@ ClientApp::updateStatus(const String& msg)
 void
 ClientApp::resetRestartTimeout()
 {
-    // retry time can nolonger be changed
-    //s_retryTime = 0.0;
+    m_retryTime = RETRY_TIME_START;
 }
 
 
 double
 ClientApp::nextRestartTimeout()
 {
-    // retry at a constant rate (Issue 52)
-    return RETRY_TIME;
-
-    /*
-    // choose next restart timeout.  we start with rapid retries
-    // then slow down.
-    if (s_retryTime < 1.0) {
-    s_retryTime = 1.0;
-    }
-    else if (s_retryTime < 3.0) {
-    s_retryTime = 3.0;
-    }
-    else {
-    s_retryTime = 5.0;
-    }
-    return s_retryTime;
-    */
+    // exponential backoff: 1, 2, 4, 8, 16, 30, 30...
+    double timeout = m_retryTime;
+    m_retryTime = std::min(m_retryTime * 2.0, RETRY_TIME_MAX);
+    return timeout;
 }
 
 
