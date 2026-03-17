@@ -114,9 +114,25 @@ OSXScreen::OSXScreen(IEventQueue* events, bool isPrimary, bool autoShowHideCurso
 		if (m_isPrimary) {
 
 #if defined(MAC_OS_X_VERSION_10_9)
-			// we can't pass options to show the dialog, this must be done by the gui.
+			// On macOS 26, Accessibility permission can be revoked after
+			// sleep/wake. Instead of crashing, wait up to 30 seconds for
+			// the permission to become available. This allows the server
+			// to survive wake cycles where macOS temporarily revokes
+			// Accessibility for self-signed binaries.
 			if (!AXIsProcessTrusted()) {
-				throw XArch("assistive devices does not trust this process, allow it in system settings.");
+				LOG((CLOG_WARN "accessibility not trusted, waiting up to 30s..."));
+				bool trusted = false;
+				for (int i = 0; i < 30; ++i) {
+					ARCH->sleep(1.0);
+					if (AXIsProcessTrusted()) {
+						trusted = true;
+						LOG((CLOG_NOTE "accessibility granted after %ds", i + 1));
+						break;
+					}
+				}
+				if (!trusted) {
+					throw XArch("assistive devices does not trust this process after 30s, allow it in system settings.");
+				}
 			}
 #else
 			// now deprecated in mavericks.
@@ -777,15 +793,34 @@ OSXScreen::enable()
 	}
 
 	if (!m_eventTapPort) {
-		LOG((CLOG_ERR "failed to create quartz event tap"));
+		// On macOS 26, the event tap can fail after wake if Accessibility
+		// was temporarily revoked. Retry a few times before giving up.
+		LOG((CLOG_WARN "event tap creation failed, retrying..."));
+		for (int i = 0; i < 10 && !m_eventTapPort; ++i) {
+			ARCH->sleep(1.0);
+			if (m_isPrimary) {
+				m_eventTapPort = CGEventTapCreate(kCGHIDEventTap, kCGHeadInsertEventTap, kCGEventTapOptionDefault,
+												kCGEventMaskForAllEvents, handleCGInputEvent, this);
+			} else {
+				m_eventTapPort = CGEventTapCreate(kCGHIDEventTap, kCGHeadInsertEventTap, kCGEventTapOptionDefault,
+												kCGEventMaskForAllEvents, handleCGInputEventSecondary, this);
+			}
+		}
+		if (!m_eventTapPort) {
+			LOG((CLOG_ERR "failed to create quartz event tap after retries"));
+		} else {
+			LOG((CLOG_NOTE "event tap created after retry"));
+		}
 	}
 
-	m_eventTapRLSR = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, m_eventTapPort, 0);
+	m_eventTapRLSR = m_eventTapPort ? CFMachPortCreateRunLoopSource(kCFAllocatorDefault, m_eventTapPort, 0) : nullptr;
 	if (!m_eventTapRLSR) {
 		LOG((CLOG_ERR "failed to create a CFRunLoopSourceRef for the quartz event tap"));
 	}
 
-	CFRunLoopAddSource(CFRunLoopGetCurrent(), m_eventTapRLSR, kCFRunLoopDefaultMode);
+	if (m_eventTapRLSR) {
+		CFRunLoopAddSource(CFRunLoopGetCurrent(), m_eventTapRLSR, kCFRunLoopDefaultMode);
+	}
 }
 
 void
